@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>오션중 노담해 포토부스</title>
+    <style>
+        body { 
+            margin: 0; 
+            background: #0f4c75; 
+            font-family: sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            min-height: 100vh; 
+            color: white; 
+            padding: 15px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+            width: 100%;
+            max-width: 500px; 
+        }
+        #start-btn { 
+            padding: 15px 35px; 
+            font-size: 22px; 
+            font-weight: bold; 
+            background: #3282b8; 
+            color: white; 
+            border: none; 
+            border-radius: 50px; 
+            cursor: pointer; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); 
+            z-index: 999; 
+            margin-bottom: 15px;
+            position: relative;
+        }
+        #countdown { 
+            display: none; 
+            font-size: 130px; 
+            font-weight: bold; 
+            position: absolute; 
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 9999 !important; 
+            text-shadow: 4px 4px 20px rgba(0,0,0,1); 
+            color: #ffcc00;
+            pointer-events: none;
+        }
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4/3;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            background: #000;
+            z-index: 1;
+        }
+        #camera-view { 
+            width: 100%; 
+            height: 100%;
+            object-fit: cover; 
+            transform: scaleX(-1); 
+        }
+        #preview-container { 
+            display: none; 
+            position: relative; 
+            width: 100%;
+            max-width: 360px; 
+            aspect-ratio: 540 / 810;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5); 
+            z-index: 10;
+        }
+        #result-canvas { 
+            width: 100%; 
+            height: 100%; 
+            display: block;
+            border-radius: 8px;
+        }
+        #download-btn { 
+            display:none; 
+            margin-top: 15px; 
+            padding: 15px 30px; 
+            font-size: 18px; 
+            font-weight: bold;
+            background: #21bf73; 
+            color:white; 
+            border:none; 
+            border-radius:12px; 
+            cursor:pointer; 
+            z-index: 999; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <button id="start-btn" onclick="startPhotoBooth()">📸 촬영 시작하기</button>
+        <div id="countdown"></div>
+        
+        <div class="video-wrapper" id="video-box">
+            <video id="camera-view" autoplay playsinline webkit-playsinline></video>
+        </div>
+        
+        <div id="preview-container">
+            <canvas id="result-canvas" width="540" height="810"></canvas>
+        </div>
+        <button id="download-btn" onclick="saveAndPrint()">💾 사진 저장하고 엡손 앱으로 인쇄하기</button>
+    </div>
+
+    <script>
+        const video = document.getElementById('camera-view');
+        const videoBox = document.getElementById('video-box');
+        const canvas = document.getElementById('result-canvas');
+        const ctx = canvas.getContext('2d');
+        const countdownEl = document.getElementById('countdown');
+        const startBtn = document.getElementById('start-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        const previewContainer = document.getElementById('preview-container');
+        
+        let shots = [];
+        let shotCount = 0;
+        const frameImg = new Image();
+        frameImg.src = '노담배경.png'; 
+
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => { 
+                video.srcObject = stream; 
+                video.play().catch(e => console.log(e));
+            })
+            .catch(err => { 
+                alert("카메라 권한을 확인해주세요."); 
+            });
+
+        function startPhotoBooth() {
+            startBtn.classList.add('hidden');
+            shots = [];
+            shotCount = 0;
+            takeNextShot();
+        }
+
+        function takeNextShot() {
+            if (shotCount < 4) {
+                let count = 3;
+                countdownEl.style.display = 'block';
+                countdownEl.innerText = count;
+                
+                const timer = setInterval(() => {
+                    count--;
+                    if (count <= 0) {
+                        clearInterval(timer);
+                        countdownEl.style.display = 'none';
+                        try {
+                            capture();
+                            shotCount++;
+                            setTimeout(takeNextShot, 1200);
+                        } catch(e) {
+                            alert("촬영 중 오류가 발생했습니다. 다시 시도해 주세요.");
+                            startBtn.classList.remove('hidden');
+                        }
+                    } else {
+                        countdownEl.innerText = count;
+                    }
+                }, 1000);
+            } else {
+                drawPhotos();
+            }
+        }
+
+        function capture() {
+            const tempCanvas = document.createElement('canvas');
+            const vWidth = video.videoWidth || 640;
+            const vHeight = video.videoHeight || 480;
+            
+            // 🌟 아이들 얼굴 비율이 찌그러지지 않게 1:1에 가까운 예쁜 포토부스 비율로 크롭 크기 지정
+            const size = Math.min(vWidth, vHeight);
+            tempCanvas.width = size;
+            tempCanvas.height = size * 0.85; // 안정감 있는 비율
+            
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.translate(size, 0);
+            tempCtx.scale(-1, 1);
+            
+            // 카메라 화면의 중앙부만 예쁘게 잘라내서 저장
+            const sx = (vWidth - size) / 2;
+            const sy = (vHeight - (size * 0.85)) / 2;
+            tempCtx.drawImage(video, sx, sy, size, size * 0.85, 0, 0, tempCanvas.width, tempCanvas.height);
+            shots.push(tempCanvas);
+        }
+
+        function drawPhotos() {
+            videoBox.classList.add('hidden');
+            previewContainer.style.display = 'block';
+            downloadBtn.style.display = 'block';
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, 540, 810);
+            
+            if (frameImg.complete) {
+                ctx.drawImage(frameImg, 0, 0, 540, 810);
+            } else {
+                frameImg.onload = function() {
+                    ctx.drawImage(frameImg, 0, 0, 540, 810);
+                }
+            }
+
+            // 🌟 하얀 보드판 내부를 꽉 채우면서 상하좌우 여백을 완벽하게 맞춘 정밀 좌표
+            // 사진 한 장당 크기: 가로 218px, 세로 183px / 사진 간격: 12px
+            const positions = [
+                {x: 46, y: 348},  // 1번 (좌측 상단)
+                {x: 276, y: 348}, // 2번 (우측 상단)
+                {x: 46, y: 543},  // 3번 (좌측 하단)
+                {x: 276, y: 543}  // 4번 (우측 하단)
+            ];
+
+            shots.forEach((shot, index) => {
+                if(positions[index]) {
+                    ctx.drawImage(shot, 0, 0, shot.width, shot.height, positions[index].x, positions[index].y, 218, 183);
+                }
+            });
+        }
+
+        function saveAndPrint() {
+            const link = document.createElement('a');
+            link.download = `nodam_4cuts_${new Date().getTime()}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            
+            alert("📸 네컷 사진이 갤럭시 탭에 저장되었습니다!\n[갤러리] 앱을 열어 방금 저장된 사진을 'Epson Creative Print' 앱으로 공유해 인쇄하세요!");
+        }
+    </script>
+</body>
+</html>
